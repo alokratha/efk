@@ -1,0 +1,20 @@
+es_version: "9.2.6"
+es_heap_size: "4g"
+es_data_path: "/var/lib/elasticsearch"
+
+# CA certificate settings
+es_ca_country: "IN"
+es_ca_state: "TN"
+es_ca_locality: "Chennai"
+es_ca_org: "LoggingStack"
+es_ca_ou: "CA"
+es_ca_cn: "logging-ca"
+
+es_ca_days: 3650
+es_cert_days: 365
+
+es_cert_dir: "/etc/elasticsearch/certs"
+
+# Elasticsearch built-in superuser credentials
+es_bootstrap_user: "elastic"
+es_bootstrap_password: "SuperSecretPassword123!"

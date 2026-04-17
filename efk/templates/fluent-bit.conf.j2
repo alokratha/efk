@@ -1,0 +1,45 @@
+[SERVICE]
+    Flush        1
+    Daemon       Off
+    Log_Level    info
+    HTTP_Server  On
+    HTTP_Listen  0.0.0.0
+    HTTP_Port    2020
+
+[INPUT]
+    Name tail
+    Path /var/log/syslog
+    Tag system
+    DB /var/log/fluent-bit/buffer/system.db
+
+[INPUT]
+    Name tail
+    Path /var/log/auth.log
+    Tag auth
+    DB /var/log/fluent-bit/buffer/auth.db
+
+[INPUT]
+    Name tail
+    Path /var/log/audit/audit.log
+    Tag audit
+    DB /var/log/fluent-bit/buffer/audit.db
+
+[OUTPUT]
+    Name kafka
+    Match system
+    Brokers {{ groups['kafka'] | join(',') }}:9092
+    Topics system-logs
+    Retry_Limit False
+    rdkafka.log.connection.close false
+
+[OUTPUT]
+    Name kafka
+    Match auth
+    Brokers {{ groups['kafka'] | join(',') }}:9092
+    Topics auth-logs
+
+[OUTPUT]
+    Name kafka
+    Match audit
+    Brokers {{ groups['kafka'] | join(',') }}:9092
+    Topics audit-logs

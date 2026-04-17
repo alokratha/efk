@@ -1,0 +1,52 @@
+- name: Download Kafka binary
+  ansible.builtin.get_url:
+    url: "{{ local_repo_url }}/kafka/kafka_2.13-3.7.0.tgz"
+    dest: /opt/kafka.tgz
+
+- name: Extract Kafka
+  ansible.builtin.unarchive:
+    src: /opt/kafka.tgz
+    dest: /opt/
+    remote_src: yes
+
+- name: Configure Kafka
+  ansible.builtin.copy:
+    dest: /opt/kafka/config/server.properties
+    content: |
+      process.roles=broker,controller
+      node.id={{ inventory_hostname | regex_replace('[^0-9]', '') }}
+      controller.quorum.voters=1@kafka1:9093,2@kafka2:9093,3@kafka3:9093
+      listeners=PLAINTEXT://0.0.0.0:9092
+      log.dirs=/var/lib/kafka-logs
+      num.partitions=3
+      default.replication.factor=3
+      min.insync.replicas=2
+      log.retention.hours=72
+
+- name: Create data dir
+  ansible.builtin.file:
+    path: /var/lib/kafka-logs
+    state: directory
+    owner: kafka
+    group: kafka
+    mode: '0750'
+
+- name: Create systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/kafka.service
+    content: |
+      [Unit]
+      Description=Kafka KRaft
+      After=network.target
+      [Service]
+      ExecStart=/opt/kafka/bin/kafka-server-start.sh /opt/kafka/config/server.properties
+      User=kafka
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable and start Kafka
+  ansible.builtin.systemd:
+    name: kafka
+    enabled: yes
+    state: started

@@ -1,0 +1,11 @@
+kafka_cluster_id: "logging-cluster"
+kafka_topics:
+  - name: system-logs
+    partitions: 3
+    replication_factor: 3
+  - name: auth-logs
+    partitions: 3
+    replication_factor: 3
+  - name: audit-logs
+    partitions: 3
+    replication_factor: 3

@@ -1,0 +1,57 @@
+- name: Download Fluentd binary
+  ansible.builtin.get_url:
+    url: "{{ local_repo_url }}/fluentd/fluentd-1.16.0.tar.gz"
+    dest: /opt/fluentd.tar.gz
+
+- name: Extract Fluentd
+  ansible.builtin.unarchive:
+    src: /opt/fluentd.tar.gz
+    dest: /opt/
+    remote_src: yes
+
+- name: Symlink Fluentd
+  ansible.builtin.file:
+    src: /opt/fluentd/bin/fluentd
+    dest: /usr/local/bin/fluentd
+    state: link
+
+- name: Configure Fluentd
+  ansible.builtin.copy:
+    dest: /etc/fluentd/fluent.conf
+    content: |
+      <source>
+        @type kafka_group
+        brokers {{ groups['kafka'] | join(',') }}:9092
+        topics system-logs,auth-logs,audit-logs
+        consumer_group fluentd
+      </source>
+      ...
+      # (matches to Elasticsearch same as before)
+
+- name: Create buffer dir
+  ansible.builtin.file:
+    path: /var/log/fluentd/buffer
+    state: directory
+    owner: fluentd
+    group: fluentd
+    mode: '0750'
+
+- name: Create systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/fluentd.service
+    content: |
+      [Unit]
+      Description=Fluentd
+      After=network.target
+      [Service]
+      ExecStart=/usr/local/bin/fluentd -c /etc/fluentd/fluent.conf
+      User=fluentd
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable and start Fluentd
+  ansible.builtin.systemd:
+    name: fluentd
+    enabled: yes
+    state: started

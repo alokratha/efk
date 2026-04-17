@@ -1,0 +1,8 @@
+disable_firewall: true
+disable_selinux: true
+disable_apparmor: true
+
+tls_enabled: true
+tls_cert_path: /etc/ssl/certs/logging-stack/
+
+local_repo_url: http://repo.local/packages

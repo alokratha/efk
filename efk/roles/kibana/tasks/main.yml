@@ -1,0 +1,40 @@
+- name: Download Kibana binary
+  ansible.builtin.get_url:
+    url: "{{ local_repo_url }}/kibana/kibana-9.2.6-linux-x86_64.tar.gz"
+    dest: /opt/kibana.tgz
+
+- name: Extract Kibana
+  ansible.builtin.unarchive:
+    src: /opt/kibana.tgz
+    dest: /opt/
+    remote_src: yes
+
+- name: Configure kibana.yml
+  ansible.builtin.copy:
+    dest: /opt/kibana/config/kibana.yml
+    content: |
+      server.host: "0.0.0.0"
+      elasticsearch.hosts: ["http://{{ groups['elasticsearch'] | join(':9200,') }}:9200"]
+      elasticsearch.username: "kibana_system"
+      elasticsearch.password: "changeme"
+      xpack.security.enabled: true
+
+- name: Create systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/kibana.service
+    content: |
+      [Unit]
+      Description=Kibana
+      After=network.target
+      [Service]
+      ExecStart=/opt/kibana/bin/kibana
+      User=kibana
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable and start Kibana
+  ansible.builtin.systemd:
+    name: kibana
+    enabled: yes
+    state: started

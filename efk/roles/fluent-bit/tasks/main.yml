@@ -1,0 +1,52 @@
+- name: Download Fluent-bit binary
+  ansible.builtin.get_url:
+    url: "{{ local_repo_url }}/fluent-bit/fluent-bit-2.2.0-linux-x86_64.tar.gz"
+    dest: /opt/fluent-bit.tar.gz
+
+- name: Extract Fluent-bit
+  ansible.builtin.unarchive:
+    src: /opt/fluent-bit.tar.gz
+    dest: /opt/
+    remote_src: yes
+
+- name: Create symlink
+  ansible.builtin.file:
+    src: /opt/fluent-bit/bin/fluent-bit
+    dest: /usr/local/bin/fluent-bit
+    state: link
+
+- name: Create buffer directory
+  ansible.builtin.file:
+    path: /var/log/fluent-bit/buffer
+    state: directory
+    owner: fluentbit
+    group: fluentbit
+    mode: '0750'
+
+- name: Configure Fluent-bit
+  template:
+    src: fluent-bit.conf.j2
+    dest: /etc/fluent-bit/fluent-bit.conf
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Create systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/fluent-bit.service
+    content: |
+      [Unit]
+      Description=Fluent-bit
+      After=network.target
+      [Service]
+      ExecStart=/usr/local/bin/fluent-bit -c /etc/fluent-bit/fluent-bit.conf
+      Restart=always
+      User=fluentbit
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable and start Fluent-bit
+  ansible.builtin.systemd:
+    name: fluent-bit
+    enabled: yes
+    state: started

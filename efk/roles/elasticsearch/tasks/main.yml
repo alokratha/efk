@@ -1,0 +1,157 @@
+- name: Download Elasticsearch binary
+  ansible.builtin.get_url:
+    url: "{{ local_repo_url }}/elasticsearch/elasticsearch-9.2.6-linux-x86_64.tar.gz"
+    dest: /opt/elasticsearch.tgz
+
+- name: Extract Elasticsearch
+  ansible.builtin.unarchive:
+    src: /opt/elasticsearch.tgz
+    dest: /opt/
+    remote_src: yes
+
+- name: Configure elasticsearch.yml
+  ansible.builtin.copy:
+    dest: /opt/elasticsearch/config/elasticsearch.yml
+    content: |
+      cluster.name: logging-cluster
+      node.name: {{ inventory_hostname }}
+      path.data: /var/lib/elasticsearch
+      path.logs: /var/log/elasticsearch
+      network.host: 0.0.0.0
+      discovery.seed_hosts: {{ groups['elasticsearch'] | join(',') }}
+      cluster.initial_master_nodes: {{ groups['elasticsearch'] | join(',') }}
+      xpack.security.enabled: true
+
+- name: Create data dir
+  ansible.builtin.file:
+    path: /var/lib/elasticsearch
+    state: directory
+    owner: elasticsearch
+    group: elasticsearch
+    mode: '0750'
+
+- name: Ensure certs directory exists
+  file:
+    path: "{{ es_cert_dir }}"
+    state: directory
+    owner: elasticsearch
+    group: elasticsearch
+    mode: '0750'
+
+# Generate CA key and certificate on controller
+- name: Generate CA private key
+  command: openssl genrsa -out {{ es_cert_dir }}/ca.key 4096
+  args:
+    creates: "{{ es_cert_dir }}/ca.key"
+  delegate_to: localhost
+  run_once: true
+
+- name: Generate CA certificate
+  command: >
+    openssl req -x509 -new -nodes -key {{ es_cert_dir }}/ca.key
+    -sha256 -days {{ es_ca_days }}
+    -subj "/C={{ es_ca_country }}/ST={{ es_ca_state }}/L={{ es_ca_locality }}/O={{ es_ca_org }}/OU={{ es_ca_ou }}/CN={{ es_ca_cn }}"
+    -out {{ es_cert_dir }}/ca.crt
+  args:
+    creates: "{{ es_cert_dir }}/ca.crt"
+  delegate_to: localhost
+  run_once: true
+
+# Generate node key and CSR
+- name: Generate node private key
+  command: openssl genrsa -out {{ es_cert_dir }}/{{ inventory_hostname }}.key 2048
+  args:
+    creates: "{{ es_cert_dir }}/{{ inventory_hostname }}.key"
+  delegate_to: localhost
+
+- name: Generate node CSR
+  command: >
+    openssl req -new -key {{ es_cert_dir }}/{{ inventory_hostname }}.key
+    -subj "/C={{ es_ca_country }}/ST={{ es_ca_state }}/L={{ es_ca_locality }}/O={{ es_ca_org }}/OU=Elasticsearch/CN={{ inventory_hostname }}"
+    -out {{ es_cert_dir }}/{{ inventory_hostname }}.csr
+  args:
+    creates: "{{ es_cert_dir }}/{{ inventory_hostname }}.csr"
+  delegate_to: localhost
+
+- name: Sign node certificate with CA
+  command: >
+    openssl x509 -req -in {{ es_cert_dir }}/{{ inventory_hostname }}.csr
+    -CA {{ es_cert_dir }}/ca.crt -CAkey {{ es_cert_dir }}/ca.key
+    -CAcreateserial -out {{ es_cert_dir }}/{{ inventory_hostname }}.crt
+    -days {{ es_cert_days }} -sha256
+    -extfile <(printf "subjectAltName=DNS:{{ inventory_hostname }},IP:{{ ansible_host }}")
+  args:
+    creates: "{{ es_cert_dir }}/{{ inventory_hostname }}.crt"
+  delegate_to: localhost
+
+# Distribute certs to nodes
+- name: Copy CA cert
+  copy:
+    src: "{{ es_cert_dir }}/ca.crt"
+    dest: "{{ es_cert_dir }}/ca.crt"
+    owner: elasticsearch
+    group: elasticsearch
+    mode: '0640'
+
+- name: Copy node cert
+  copy:
+    src: "{{ es_cert_dir }}/{{ inventory_hostname }}.crt"
+    dest: "{{ es_cert_dir }}/es.crt"
+    owner: elasticsearch
+    group: elasticsearch
+    mode: '0640'
+
+- name: Copy node key
+  copy:
+    src: "{{ es_cert_dir }}/{{ inventory_hostname }}.key"
+    dest: "{{ es_cert_dir }}/es.key"
+    owner: elasticsearch
+    group: elasticsearch
+    mode: '0640'
+
+# Update elasticsearch.yml with TLS settings
+- name: Configure elasticsearch.yml with TLS
+  blockinfile:
+    path: /etc/elasticsearch/elasticsearch.yml
+    block: |
+      xpack.security.enabled: true
+      xpack.security.transport.ssl.enabled: true
+      xpack.security.transport.ssl.verification_mode: certificate
+      xpack.security.transport.ssl.key: {{ es_cert_dir }}/es.key
+      xpack.security.transport.ssl.certificate: {{ es_cert_dir }}/es.crt
+      xpack.security.transport.ssl.certificate_authorities: [ "{{ es_cert_dir }}/ca.crt" ]
+
+      xpack.security.http.ssl.enabled: true
+      xpack.security.http.ssl.key: {{ es_cert_dir }}/es.key
+      xpack.security.http.ssl.certificate: {{ es_cert_dir }}/es.crt
+      xpack.security.http.ssl.certificate_authorities: [ "{{ es_cert_dir }}/ca.crt" ]
+
+# Set bootstrap password for elastic user
+- name: Set elastic superuser password
+  command: >
+    /opt/elasticsearch/bin/elasticsearch-setup-passwords auto
+  environment:
+    ELASTIC_PASSWORD: "{{ es_bootstrap_password }}"
+  register: es_password_setup
+  changed_when: "'changed' in es_password_setup.stdout or 'PASSWORD' in es_password_setup.stdout"
+  when: inventory_hostname == groups['elasticsearch'][0]  # run once on first master
+
+- name: Create systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/elasticsearch.service
+    content: |
+      [Unit]
+      Description=Elasticsearch
+      After=network.target
+      [Service]
+      ExecStart=/opt/elasticsearch/bin/elasticsearch
+      User=elastic
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable and start Elasticsearch
+  ansible.builtin.systemd:
+    name: elasticsearch
+    enabled: yes
+    state: started

@@ -1,0 +1,37 @@
+---
+# Centralized Logging Stack Deployment
+
+- hosts: all
+  become: yes
+  roles:
+    - common
+
+# Step 1: Deploy Fluent-bit on all edge nodes
+- hosts: fluentbit
+  become: yes
+  roles:
+    - fluent-bit
+
+# Step 2: Deploy Kafka KRaft cluster
+- hosts: kafka
+  become: yes
+  roles:
+    - kafka-kraft
+
+# Step 3: Deploy FluentD cluster
+- hosts: fluentd
+  become: yes
+  roles:
+    - fluentd
+
+# Step 4: Deploy Elasticsearch cluster
+- hosts: elasticsearch
+  become: yes
+  roles:
+    - elasticsearch
+
+# Step 5: Deploy Kibana
+- hosts: kibana
+  become: yes
+  roles:
+    - kibana
